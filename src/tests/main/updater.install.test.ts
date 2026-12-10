@@ -18,10 +18,11 @@ const MARKER_PATH = path.join(MARKER_DIR, 'pending-update.json');
 // `vi.hoisted` keeps the mocks available to the hoisted `vi.mock` factories.
 // `autoDownload` / `autoInstallOnAppQuit` are declared so each test can reset
 // them and prove `wireUpdaterEvents()` sets them instead of inheriting a value.
-const { handleMock, getPathMock, getVersionMock, autoUpdaterMock } = vi.hoisted(() => ({
+const { handleMock, getPathMock, getVersionMock, onceMock, autoUpdaterMock } = vi.hoisted(() => ({
   handleMock: vi.fn(),
   getPathMock: vi.fn(),
   getVersionMock: vi.fn(),
+  onceMock: vi.fn(),
   autoUpdaterMock: {
     on: vi.fn(),
     quitAndInstall: vi.fn(),
@@ -34,7 +35,7 @@ const { handleMock, getPathMock, getVersionMock, autoUpdaterMock } = vi.hoisted(
 vi.mock('electron', () => ({
   // `isPackaged: true` makes `isDev` false, so `install-update` actually calls
   // `quitAndInstall` and `initAutoUpdater` reaches `wireUpdaterEvents()`.
-  app: { isPackaged: true, getPath: getPathMock, getVersion: getVersionMock },
+  app: { isPackaged: true, getPath: getPathMock, getVersion: getVersionMock, once: onceMock },
   ipcMain: { handle: handleMock }
 }));
 
@@ -63,9 +64,10 @@ async function loadUpdaterModule() {
 describe('initAutoUpdater (packaged build)', () => {
   beforeEach(() => {
     // `wireUpdaterEvents()` installs a 30 s `setTimeout` and a 4 h `setInterval`
-    // that are never cleared and `initAutoUpdater` returns `void`, so real timers
-    // would keep the process alive (finding F3). Fake timers contain them and are
-    // discarded by `useRealTimers()` in `afterEach`.
+    // that stay armed until the app quits (`before-quit` clears them), and
+    // `initAutoUpdater` returns `void`, so real timers would keep the process
+    // alive in the test (finding F3). Fake timers contain them and are discarded
+    // by `useRealTimers()` in `afterEach`.
     vi.useFakeTimers();
 
     fs.mkdirSync(MARKER_DIR, { recursive: true });
@@ -75,6 +77,7 @@ describe('initAutoUpdater (packaged build)', () => {
     getVersionMock.mockReset().mockReturnValue(APP_VERSION);
 
     handleMock.mockClear();
+    onceMock.mockClear();
     autoUpdaterMock.on.mockClear();
     autoUpdaterMock.quitAndInstall.mockClear();
     autoUpdaterMock.checkForUpdatesAndNotify.mockClear();
@@ -121,6 +124,22 @@ describe('initAutoUpdater (packaged build)', () => {
     expect(autoUpdaterMock.autoInstallOnAppQuit).toBe(true);
     // `autoDownload = true` keeps the availability event the single user-facing step.
     expect(autoUpdaterMock.autoDownload).toBe(true);
+  });
+
+  it('clears the background-check timers when the app quits', async () => {
+    const { window } = createFakeWindow();
+    const { initAutoUpdater } = await loadUpdaterModule();
+
+    initAutoUpdater(window);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+    const beforeQuit = onceMock.mock.calls.find(([event]) => event === 'before-quit')?.[1] as
+      | (() => void)
+      | undefined;
+    expect(typeof beforeQuit).toBe('function');
+
+    beforeQuit?.();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('subscribes to download-progress and forwards the payload to the renderer', async () => {
