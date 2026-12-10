@@ -65,8 +65,28 @@ Rama `release/1.17.0` (que estaba alineada con `origin/main` en `0193220`).
 - Rollout manual en `npm run dev`: la inserción al final con la jornada completa
   coloca la fila en el día siguiente a las 09:00.
 
-### Pendiente antes de publicar
+### Build y publicación
 
-- `npm run build` después del saneamiento de dependencias (único cambio que toca
-  el bundle) y, si se quiere, una pasada empaquetada.
-- Push, tag `v1.17.1` y publicación: decisión del usuario.
+- `npm run build` no se pudo correr en la sesión del agente (el toolchain del proyecto es
+  inaccesible ahí: `node_modules` intransitable por los reparse points que bloquea Windows). Lo
+  cubrió el propio Release workflow, que instala, compila (Vite + Electron) y empaqueta desde el
+  tag: todos los pasos en verde.
+- Push, tag y publicación: ejecutados por el agente con autorización explícita del usuario.
+
+### Result — publicado 2026-12-10
+
+- PR #58 `fix/worktime-insert-rollover` → merge `1a317b2` (rollover + los siete casos de test).
+- PR #59 `chore/build-and-updater-hygiene` → merge `2a84439` (script fuera, dependencia fuera,
+  timers del updater limpiados en `before-quit`).
+- PR #60 `chore/release-1.17.1` → merge `f80a0ee` (versión, CHANGELOG, este documento, cierre de R5
+  en `release-duplicate-release.md`).
+- `main` promovido por fast-forward a `f80a0ee` (API con `force=false`); tag anotado `v1.17.1` sobre
+  ese commit.
+- Release workflow [run 48653907454]: verde en 2 m 34 s — instalar, build, pre-crear el release,
+  publicar y **verificar los assets**. Única anotación: deprecación de Node 20 en las actions
+  (forzadas a Node 24), sin efecto en el artefacto.
+- Release: https://github.com/Draifor/tw-time-register/releases/tag/v1.17.1 — `latest.yml` 364 B,
+  `TW-Time-Register-Setup-1.17.1.exe` 126.263.157 B, `.exe.blockmap` 133.669 B.
+- Gate re-ejecutado localmente después de publicar:
+  `pwsh -File scripts/verify-release-assets.ps1 -Tag v1.17.1` → **PASS** (exactamente un release
+  para el tag y las tres URLs del updater en 200 con tamaños que coinciden con los assets).
