@@ -1311,6 +1311,47 @@ export default function WorkTimeForm() {
 
   const submitForm = handleSubmit(onValid, onInvalid);
 
+  /**
+   * Placement for a row appended after the last row of `date`, or `null` when
+   * the day still has room and the caller should keep chaining on the same one.
+   *
+   * The day counts as complete once its persisted minutes plus `draftMinutes`
+   * (the rows still in the form) reach the configured workday; the row then
+   * moves to the next workable day at the configured default start time.
+   *
+   * Shared by the Add-entry button and the end-of-list insert affordance: the
+   * inline insert used to bypass this check entirely and kept stamping another
+   * hour onto a day that was already full.
+   */
+  const resolveNextWorkdayPlacement = async (
+    date: string,
+    draftMinutes: number,
+    duration: Date
+  ): Promise<{ date: string; startTime: Date[]; endTime: Date[]; hours: Date[] } | null> => {
+    try {
+      const dailyInfo = await getDailyTimeInfo(date);
+      if (dailyInfo.remainingMinutes - draftMinutes > 0) return null;
+
+      const settings = await getWorkSettings();
+      let candidate = addDaysToISO(date, 1);
+      for (let i = 0; i < 370; i++) {
+        if (await isWorkDay(candidate)) break;
+        candidate = addDaysToISO(candidate, 1);
+      }
+
+      const defaultStart = buildEpochTime(parseTimeToMinutes(settings.defaultStartTime || '09:00'));
+      return {
+        date: candidate,
+        startTime: [defaultStart],
+        endTime: calculateEndTime([defaultStart], [duration]),
+        hours: [duration]
+      };
+    } catch {
+      // Settings or workday lookup unavailable: keep the same-day fallback.
+      return null;
+    }
+  };
+
   const handleAddEntry = async () => {
     const entries = getValues('entries');
     const lastEntry = entries[entries.length - 1];
@@ -1358,39 +1399,10 @@ export default function WorkTimeForm() {
       console.error('Error getting daily info:', error);
     }
 
-    let shouldMoveToNextWorkDay = false;
-    try {
-      const dailyInfo = await getDailyTimeInfo(currentDate);
-      const remainingAfterDraft = dailyInfo.remainingMinutes - draftMinutes;
-      shouldMoveToNextWorkDay = remainingAfterDraft <= 0;
-    } catch {
-      // If info fails, keep current behavior fallback below.
-    }
-
-    if (shouldMoveToNextWorkDay) {
-      try {
-        const settings = await getWorkSettings();
-        let candidate = addDaysToISO(currentDate, 1);
-        for (let i = 0; i < 370; i++) {
-          const workable = await isWorkDay(candidate);
-          if (workable) break;
-          candidate = addDaysToISO(candidate, 1);
-        }
-
-        const defaultStart = buildEpochTime(parseTimeToMinutes(settings.defaultStartTime || '09:00'));
-        const end = calculateEndTime([defaultStart], [suggestedDuration]);
-        append({
-          ...defaultValue,
-          date: candidate,
-          startTime: [defaultStart],
-          endTime: end,
-          hours: [suggestedDuration],
-          manualStartTime: false
-        });
-        return;
-      } catch {
-        // Fall through to existing behavior if settings/workday checks fail.
-      }
+    const rolled = await resolveNextWorkdayPlacement(currentDate, draftMinutes, suggestedDuration);
+    if (rolled) {
+      append({ ...defaultValue, ...rolled, manualStartTime: false });
+      return;
     }
 
     // If last entry has endTime and we still have room in the current day, use it as next startTime
@@ -1421,7 +1433,7 @@ export default function WorkTimeForm() {
   // Insert a new entry at an arbitrary position, basing its start time on the
   // previous entry (or the next one when inserting at the very top). The
   // chaining effect then shifts the following entries automatically.
-  const handleInsertEntry = (atIndex: number) => {
+  const handleInsertEntry = async (atIndex: number) => {
     const entries = getValues('entries');
     const prevEntry = atIndex > 0 ? entries[atIndex - 1] : undefined;
     const nextEntry = entries[atIndex];
@@ -1434,6 +1446,30 @@ export default function WorkTimeForm() {
         : [buildEpochTime(parseTimeToMinutes('09:00'))];
 
     const duration = [new Date('1970-01-01T01:00:00')];
+
+    // Inserting past the last row means "one more row after this day", the same
+    // intent as the Add-entry button, so it rolls to the next workday once the
+    // day is full. Inserting between rows is a correction inside an existing day
+    // and keeps that day's date.
+    if (atIndex >= entries.length) {
+      const draftMinutes = entries.reduce(
+        (acc, entry) => (entry.date === date ? acc + getEntryMinutes(entry) : acc),
+        0
+      );
+      const rolled = await resolveNextWorkdayPlacement(date, draftMinutes, duration[0]);
+      if (rolled) {
+        const rolledPrev = [...previousValues.current];
+        rolledPrev.splice(atIndex, 0, {
+          startTime: rolled.startTime,
+          hours: rolled.hours,
+          afterLunch: false,
+          manualStartTime: false
+        });
+        previousValues.current = rolledPrev;
+        insert(atIndex, { ...defaultValue, ...rolled, manualStartTime: false });
+        return;
+      }
+    }
     const newEntry: WorkTimeEntry = {
       ...defaultValue,
       date,
