@@ -104,7 +104,7 @@ That is cause-independent, cheap, and it turns "the release silently reaches nob
 | R2 | Record the release and the defect with its evidence | this document | direct inline | [x] |
 | R3 | Establish why two publisher configs are resolved from one `build.publish` | `node_modules/app-builder-lib` (read-only) | delegated (one reader) | [x] — premise falsified: configs never diverge; it is a non-atomic publisher-cache race (see *Root cause*) |
 | R4 | Add the post-publish gate to the workflow | `.github/workflows/release.yml` + `scripts/verify-release-assets.ps1` (the script was added so the gate is exercisable without publishing) | delegated (one writer) | [x] — implemented and verified against the live API; **no review receipt** (see *Review outcome*) |
-| R5 | Repair `v1.10.0`'s duplicate the same way (optional) | — | direct inline | [ ] |
+| R5 | Repair `v1.10.0`'s duplicate the same way (optional) | — | direct inline | [x] — obsolete: measured 2026-12-10, the tag has **zero** releases |
 
 ## Evidence that the release content itself is correct
 
@@ -114,6 +114,18 @@ Pre-publish local proof on `6b5d14c`: `pnpm install --frozen-lockfile` exit 0 wi
 `app.asar` (`"version": "1.11.0"`) and in the EXE (`FileVersion` `1.11.0`, `ProductVersion` `1.11.0.0`).
 
 ## Progress
+
+- 2026-12-10 — **R5 closed as obsolete; nothing to repair.** Measured against the live repository: the
+  Releases API (drafts included) returns **two** releases in total — `v1.17.0` and `v1.16.1`, three assets
+  each — so no duplicate exists for any tag, and `v1.10.0` has no release at all (both copies, blockmap-only
+  and installer-bearing, are gone while the git tag `v1.10.0` still exists). The gate was re-run as a health
+  check: `v1.17.0` and `v1.16.1` **PASS** (latest.yml, the installer and the `.exe.blockmap` all return 200
+  with sizes matching the release assets); `v1.10.0` reports "no release found for tag" instead of the former
+  two-release failure. Installed 1.10.0 clients are unaffected: electron-updater reads the latest release
+  feed, not the tag-specific release, so they still see `v1.17.0`.
+  Evidence: `gh api --paginate repos/Draifor/tw-time-register/releases` (2 entries);
+  `gh api repos/Draifor/tw-time-register/releases/tags/v1.10.0` → HTTP 404;
+  `pwsh -File scripts/verify-release-assets.ps1 -Tag v1.16.1|v1.17.0` → exit 0.
 
 - 2026-09-28 — **`v1.11.0` published from `main` and repaired.** The release commit, tag, CI run, the defect
   (D1–D5) and the verification are above. The defect was found *because* the release was checked against the
