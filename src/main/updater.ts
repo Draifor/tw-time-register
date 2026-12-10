@@ -25,6 +25,12 @@ let targetWindow: BrowserWindow | null = null;
 let ipcHandlersRegistered = false;
 let updaterEventsWired = false;
 
+// Background-check timers. Held so shutdown can clear them: an interval that
+// outlives the wiring keeps the updater alive past `before-quit` and would
+// double up if the events were ever wired again.
+let startupCheckTimer: ReturnType<typeof setTimeout> | null = null;
+let recurringCheckTimer: ReturnType<typeof setInterval> | null = null;
+
 function sendToRenderer(channel: string, payload: unknown): void {
   targetWindow?.webContents.send(channel, payload);
 }
@@ -154,16 +160,27 @@ function wireUpdaterEvents(): void {
   // Wait 30 s after startup before the first background check.
   // This gives the OS time to fully establish the network connection
   // (especially relevant after a fast boot or wake from sleep).
-  setTimeout(() => {
+  startupCheckTimer = setTimeout(() => {
     autoUpdater.checkForUpdatesAndNotify().catch(() => {});
   }, 30_000);
 
-  setInterval(
+  recurringCheckTimer = setInterval(
     () => {
       autoUpdater.checkForUpdatesAndNotify().catch(() => {});
     },
     4 * 60 * 60 * 1000
   );
+
+  app.once('before-quit', () => {
+    if (startupCheckTimer) {
+      clearTimeout(startupCheckTimer);
+      startupCheckTimer = null;
+    }
+    if (recurringCheckTimer) {
+      clearInterval(recurringCheckTimer);
+      recurringCheckTimer = null;
+    }
+  });
 }
 
 export function initAutoUpdater(window: BrowserWindow): void {
