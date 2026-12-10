@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.17.1] - 2026-12-10
+
+### Fixed
+
+- **Registro de tiempo — día siguiente con la jornada completa**: la fila que se agrega con el botón inline que aparece al hacer hover al final de la lista tomaba la fecha de la fila anterior y encadenaba una hora más sobre un día ya completo. Ahora esa inserción al final comparte la misma decisión que el botón "Agregar entrada" y pasa al próximo día hábil con la hora de inicio configurada; insertar **entre** filas sigue siendo una corrección dentro de ese día, aunque esté completo (`6ebe6e5`; `src/tests/renderer/workTimeFormAddEntryDate.test.tsx`)
+- **Updater — chequeos en background**: el timeout de 30 s del primer chequeo y el intervalo de 4 h se limpian ahora en `before-quit`, en vez de quedar armados hasta el cierre del proceso (`9066a69`)
+
+### Changed
+
+- **Build/dev**: se elimina el script `dev:electron`, que compilaba el main con `tsc` a una ruta distinta de la que declara `main` y arrancaba Electron sin servidor de Vite (`665eea0`)
+
+### Removed
+
+- **Dependencia sin uso**: se quita `@tanstack/react-virtual`, que quedó sin importadores cuando el modelo unificado de tabla reemplazó la lista virtualizada (`665eea0`)
+
 ## [1.17.0] - 2026-10-11
 
 ### Added
